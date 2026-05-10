@@ -1,0 +1,2 @@
+[console_scripts]
+cwaf-agent = imperva_cwaf_rule_agent.cli:main

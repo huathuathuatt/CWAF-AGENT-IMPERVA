@@ -1,0 +1,42 @@
+project:
+  name: "imperva-cwaf-rule-agent"
+  description: "Python-first harness for validating an Imperva CWAF rule drafting agent."
+  created: "2026-05-10T03:35:03Z"
+  fire_version: "0.1.8"
+
+workspace:
+  type: brownfield
+  structure: monolith
+  autonomy_bias: balanced
+  run_scope_preference: single
+  run_scope_history:
+    - choice: single
+      items_count: 1
+      timestamp: "2026-05-10T03:35:03Z"
+  scanned_at: "2026-05-10T03:35:03Z"
+  parts: []
+
+intents:
+  - id: imperva-cwaf-rule-agent
+    title: "Imperva CWAF Rule Agent"
+    status: completed
+    work_items:
+      - id: deliver-imperva-cwaf-rule-agent
+        title: "Deliver Imperva CWAF Rule Agent Evaluation Harness"
+        status: completed
+        complexity: high
+        mode: validate
+        depends_on: []
+
+runs:
+  active: []
+  completed:
+    - id: run-soc-agents-001
+      scope: single
+      work_items:
+        - id: deliver-imperva-cwaf-rule-agent
+          intent: imperva-cwaf-rule-agent
+          mode: validate
+          status: completed
+      started: "2026-05-09T13:42:00Z"
+      completed: "2026-05-10T03:22:14Z"
