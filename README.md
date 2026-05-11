@@ -1,0 +1,1 @@
+﻿**Breaking change:** Running cwaf-agent without --context now refuses with a REFUSED message instead of using a built-in placeholder. This prevents the agent from generating rules with fake citations. Pass --context path/to/cwaf_docs.json to draft a rule.

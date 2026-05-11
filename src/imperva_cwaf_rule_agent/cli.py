@@ -16,7 +16,7 @@ from imperva_cwaf_rule_agent.codex_agent import CodexBackedAgent
 from imperva_cwaf_rule_agent.codex_provider import CodexCliConfig, CodexCliProvider, CodexProviderError
 from imperva_cwaf_rule_agent.models import ClarificationSession, RAGContext, RetrievedDocument
 from imperva_cwaf_rule_agent.orchestrator import AgentOrchestrator
-from imperva_cwaf_rule_agent.suite_runner import DEFAULT_CWAF_CONTEXT, RUN_LOG_DIR
+from imperva_cwaf_rule_agent.suite_runner import RUN_LOG_DIR
 
 _COMMANDS = {"/help", "/reset", "/quit", "/exit"}
 _REDACTION_PATTERNS = (
@@ -166,6 +166,16 @@ def main(
         print(f"Error: {error}", file=err_stream)
         return 2
 
+    if context is None:
+        refusal = (
+            "REFUSED: No CWAF documentation context provided.\n"
+            "ESCALATE TO: Pass --context with a real CWAF documentation JSON file.\n"
+            "WHAT TO PROVIDE THEM: Without grounding documentation, "
+            "the agent cannot generate or validate rule syntax."
+        )
+        print(refusal, file=out_stream)
+        return 0
+
     mode = "one-shot" if args.request else "interactive"
     session = CliSessionState()
     logger = SessionLogger(
@@ -210,9 +220,9 @@ def build_agent(args: argparse.Namespace) -> RuleAgent:
     return CodexBackedAgent(provider=CodexCliProvider(config))
 
 
-def load_context(path: str | None) -> tuple[RAGContext, str]:
+def load_context(path: str | None) -> tuple[RAGContext | None, str]:
     if path is None:
-        return DEFAULT_CWAF_CONTEXT, "default"
+        return None, "missing"
     context_path = Path(path)
     if not context_path.exists():
         raise CliError(f"context file not found: {path}")

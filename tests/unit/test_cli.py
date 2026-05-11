@@ -15,7 +15,7 @@ _VALID_CODEX_OUTPUT = "\n".join(
         "",
         "2. DRAFT CWAF RULE",
         "```cwaf",
-        "// Source: Filter Operators (default-cwaf-filter-operators)",
+        "// Source: Filter Operators (mock-cwaf-filter-operators)",
         "// Action mode: Alert",
         "// Draft only: Codex-rendered output",
         "```",
@@ -45,13 +45,39 @@ class FakeCodexCliProvider:
         return _VALID_CODEX_OUTPUT
 
 
+def _write_valid_context(tmp_path: Path) -> Path:
+    context_path = tmp_path / "cwaf_context.json"
+    context_path.write_text(
+        json.dumps(
+            {
+                "documents": [
+                    {
+                        "product": "Imperva Cloud WAF",
+                        "section_title": "Filter Operators",
+                        "content": "CWAF filter operators for path and CIDR-based matching.",
+                        "source_id": "mock-cwaf-filter-operators",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    return context_path
+
+
 def test_cli_one_shot_generate_returns_zero_and_prints_output(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("imperva_cwaf_rule_agent.cli.RUN_LOG_DIR", tmp_path)
+    context_path = _write_valid_context(tmp_path)
     stdout = io.StringIO()
     stderr = io.StringIO()
 
     exit_code = main(
-        argv=["--request", "Filter out scrapers hitting `/pricing` on site acme-prod."],
+        argv=[
+            "--context",
+            str(context_path),
+            "--request",
+            "Filter out scrapers hitting `/pricing` on site acme-prod.",
+        ],
         out_stream=stdout,
         err_stream=stderr,
     )
@@ -59,6 +85,55 @@ def test_cli_one_shot_generate_returns_zero_and_prints_output(tmp_path, monkeypa
     assert exit_code == 0
     assert "1. REQUEST SUMMARY" in stdout.getvalue()
     assert stderr.getvalue() == ""
+
+
+def test_cli_refuses_when_no_context_provided(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("imperva_cwaf_rule_agent.cli.RUN_LOG_DIR", tmp_path)
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    exit_code = main(
+        argv=["--request", "Block IP 1.2.3.4 on site acme-prod."],
+        out_stream=stdout,
+        err_stream=stderr,
+    )
+
+    output = stdout.getvalue()
+    assert exit_code == 0
+    assert output.startswith("REFUSED:")
+    assert "No CWAF documentation context provided" in output
+    assert "ESCALATE TO:" in output
+    assert "default-cwaf-filter-operators" not in output
+    assert "```cwaf" not in output
+    assert "1. REQUEST SUMMARY" not in output
+
+
+def test_cli_refuses_when_no_context_in_codex_mode(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("imperva_cwaf_rule_agent.cli.RUN_LOG_DIR", tmp_path)
+    monkeypatch.setattr(
+        "imperva_cwaf_rule_agent.cli.CodexCliProvider",
+        FakeCodexCliProvider,
+    )
+    FakeCodexCliProvider.configs.clear()
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    exit_code = main(
+        argv=[
+            "--provider",
+            "codex",
+            "--request",
+            "Block IP 1.2.3.4 on site acme-prod.",
+        ],
+        out_stream=stdout,
+        err_stream=stderr,
+    )
+
+    output = stdout.getvalue()
+    assert exit_code == 0
+    assert output.startswith("REFUSED:")
+    # Codex must never be invoked without context
+    assert FakeCodexCliProvider.configs == []
 
 
 def test_cli_one_shot_refusal_and_clarify_return_zero(tmp_path, monkeypatch) -> None:
@@ -90,8 +165,9 @@ def test_cli_one_shot_refusal_and_clarify_return_zero(tmp_path, monkeypatch) -> 
     assert stdout.getvalue().startswith("REFUSED:")
 
     clarify_stdout = io.StringIO()
+    clarify_context = _write_valid_context(tmp_path)
     clarify_code = main(
-        argv=["--request", "Block bots."],
+        argv=["--context", str(clarify_context), "--request", "Block bots."],
         out_stream=clarify_stdout,
         err_stream=io.StringIO(),
     )
@@ -142,10 +218,16 @@ def test_cli_valid_context_executes(tmp_path, monkeypatch) -> None:
 
 def test_cli_interactive_help_reset_quit_and_exact_command_matching(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("imperva_cwaf_rule_agent.cli.RUN_LOG_DIR", tmp_path)
+    context_path = _write_valid_context(tmp_path)
     stdin = io.StringIO("/help\n/reset\nBlock requests to /login on site acme-prod.\n/quit\n")
     stdout = io.StringIO()
 
-    exit_code = main(argv=["--no-log"], in_stream=stdin, out_stream=stdout, err_stream=io.StringIO())
+    exit_code = main(
+        argv=["--no-log", "--context", str(context_path)],
+        in_stream=stdin,
+        out_stream=stdout,
+        err_stream=io.StringIO(),
+    )
     output = stdout.getvalue()
 
     assert exit_code == 0
@@ -173,9 +255,12 @@ def test_cli_keyboard_interrupt_exits_cleanly(tmp_path, monkeypatch) -> None:
 
 def test_cli_logs_by_default_and_redacts(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("imperva_cwaf_rule_agent.cli.RUN_LOG_DIR", tmp_path)
+    context_path = _write_valid_context(tmp_path)
     stdout = io.StringIO()
     main(
         argv=[
+            "--context",
+            str(context_path),
             "--request",
             "Filter traffic on site acme-prod password=topsecret Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456",
         ],
@@ -206,6 +291,7 @@ def test_cli_codex_provider_uses_local_codex_wrapper(tmp_path, monkeypatch) -> N
     FakeCodexCliProvider.configs = []
     monkeypatch.setattr("imperva_cwaf_rule_agent.cli.CodexCliProvider", FakeCodexCliProvider)
     monkeypatch.setattr("imperva_cwaf_rule_agent.cli.RUN_LOG_DIR", tmp_path)
+    context_path = _write_valid_context(tmp_path)
     stdout = io.StringIO()
 
     exit_code = main(
@@ -218,6 +304,8 @@ def test_cli_codex_provider_uses_local_codex_wrapper(tmp_path, monkeypatch) -> N
             "gpt-5.3-codex",
             "--codex-timeout",
             "42",
+            "--context",
+            str(context_path),
             "--request",
             "Filter out scrapers hitting `/pricing` on site acme-prod.",
         ],
@@ -239,12 +327,15 @@ def test_cli_codex_provider_failure_returns_nonzero(tmp_path, monkeypatch) -> No
 
     monkeypatch.setattr("imperva_cwaf_rule_agent.cli.CodexCliProvider", FailingCodexCliProvider)
     monkeypatch.setattr("imperva_cwaf_rule_agent.cli.RUN_LOG_DIR", tmp_path)
+    context_path = _write_valid_context(tmp_path)
     stderr = io.StringIO()
 
     exit_code = main(
         argv=[
             "--provider",
             "codex",
+            "--context",
+            str(context_path),
             "--request",
             "Filter out scrapers hitting `/pricing` on site acme-prod.",
         ],
@@ -258,6 +349,7 @@ def test_cli_codex_provider_failure_returns_nonzero(tmp_path, monkeypatch) -> No
 
 def test_cli_merged_clarification_resolves_then_clears_state(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("imperva_cwaf_rule_agent.cli.RUN_LOG_DIR", tmp_path)
+    context_path = _write_valid_context(tmp_path)
     stdin = io.StringIO(
         "Block bots.\n"
         "Site is acme-prod. Block scraper bots hitting /pricing, but keep good bots allowed.\n"
@@ -266,7 +358,12 @@ def test_cli_merged_clarification_resolves_then_clears_state(tmp_path, monkeypat
     )
     stdout = io.StringIO()
 
-    exit_code = main(argv=["--no-log"], in_stream=stdin, out_stream=stdout, err_stream=io.StringIO())
+    exit_code = main(
+        argv=["--no-log", "--context", str(context_path)],
+        in_stream=stdin,
+        out_stream=stdout,
+        err_stream=io.StringIO(),
+    )
     output = stdout.getvalue()
 
     assert exit_code == 0
